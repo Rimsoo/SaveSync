@@ -21,6 +21,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
         [STR_REASON_CHANGED_STEAM] = "Changed on Steam since the last sync.",
         [STR_REASON_DISAPPEARED] = "The save disappeared on one side: choose which one to keep.",
         [STR_REASON_CHANGED_BOTH] = "Changed on both sides since the last sync: choose which one to keep.",
+        [STR_REASON_SWITCH_ONLY] = "This Switch save can't be loaded by the PC version of the game: it stays on the Switch.",
         [STR_REASON_JUST_SYNCED] = "Just synced.",
 
         [STR_ERR_NONE] = "",
@@ -35,6 +36,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
         [STR_STATUS_TO_SWITCH] = "To Switch",
         [STR_STATUS_TO_STEAM] = "To Steam",
         [STR_STATUS_CONFLICT] = "Conflict",
+        [STR_STATUS_SWITCH_ONLY] = "Switch only",
 
         [STR_DATE_UNKNOWN] = "unknown date",
         [STR_DATE_NOT_RECORDED] = "Date not recorded by the Switch",
@@ -55,6 +57,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
         [STR_LOGIN_LINE1] = "Open the Steam app on your phone, go to Steam Guard,",
         [STR_LOGIN_LINE2] = "tap the QR icon and scan this code.",
         [STR_LOGIN_ERROR] = "Cannot reach Steam. Check your Internet connection.",
+        [STR_CONSOLE_CLOCK] = "Console clock:",
 
         [STR_NO_GAMES] = "No supported game found on this console.",
         [STR_SLOTS_ONE] = "%d slot",
@@ -140,6 +143,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
         [STR_REASON_CHANGED_STEAM] = "Modifiée sur Steam depuis la dernière synchro.",
         [STR_REASON_DISAPPEARED] = "La save a disparu d'un côté : à toi de choisir laquelle garder.",
         [STR_REASON_CHANGED_BOTH] = "Modifiée des deux côtés depuis la dernière synchro : à toi de choisir.",
+        [STR_REASON_SWITCH_ONLY] = "La version PC du jeu ne sait pas lire cette save Switch : elle reste sur la Switch.",
         [STR_REASON_JUST_SYNCED] = "Synchronisée à l'instant.",
 
         [STR_ERR_NONE] = "",
@@ -154,6 +158,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
         [STR_STATUS_TO_SWITCH] = "Vers la Switch",
         [STR_STATUS_TO_STEAM] = "Vers Steam",
         [STR_STATUS_CONFLICT] = "Conflit",
+        [STR_STATUS_SWITCH_ONLY] = "Switch seulement",
 
         [STR_DATE_UNKNOWN] = "date inconnue",
         [STR_DATE_NOT_RECORDED] = "Date non enregistrée par la Switch",
@@ -174,6 +179,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
         [STR_LOGIN_LINE1] = "Ouvre l'app Steam sur ton téléphone, onglet Steam Guard,",
         [STR_LOGIN_LINE2] = "touche l'icône QR et scanne ce code.",
         [STR_LOGIN_ERROR] = "Impossible de contacter Steam. Vérifie la connexion Internet.",
+        [STR_CONSOLE_CLOCK] = "Horloge de la console :",
 
         [STR_NO_GAMES] = "Aucun jeu compatible trouvé sur cette console.",
         [STR_SLOTS_ONE] = "%d emplacement",

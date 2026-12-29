@@ -16,6 +16,7 @@ typedef enum {
     STR_REASON_DISAPPEARED,
     STR_REASON_CHANGED_BOTH,
     STR_REASON_JUST_SYNCED,
+    STR_REASON_SWITCH_ONLY,
 
     // Erreurs d'analyse
     STR_ERR_NONE,
@@ -31,6 +32,7 @@ typedef enum {
     STR_STATUS_TO_SWITCH,
     STR_STATUS_TO_STEAM,
     STR_STATUS_CONFLICT,
+    STR_STATUS_SWITCH_ONLY,
 
     // Formats
     STR_DATE_UNKNOWN,
@@ -53,6 +55,7 @@ typedef enum {
     STR_LOGIN_LINE1,
     STR_LOGIN_LINE2,
     STR_LOGIN_ERROR,
+    STR_CONSOLE_CLOCK,
 
     // Liste des jeux
     STR_NO_GAMES,

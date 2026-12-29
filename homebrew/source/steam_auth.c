@@ -79,8 +79,11 @@ bool steam_qr_begin(SteamQrLogin *login)
     json_get_long(resp.body, "interval", &interval);
     login->interval = interval > 0 ? interval : 5;
 
-    if (!ok)
+    if (!ok) {
         log_printf("BeginAuthSessionViaQR : HTTP %ld, eresult %d\n", resp.status, resp.eresult);
+        if (resp.status)  // requête aboutie mais refusée (sinon net a déjà noté l'erreur réseau)
+            net_set_error("HTTP %ld, eresult %d", resp.status, resp.eresult);
+    }
     net_response_free(&resp);
     return ok;
 }

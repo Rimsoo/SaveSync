@@ -4,6 +4,7 @@
 #include "i18n.h"
 #include "pattern.h"
 #include "profiles.h"
+#include "renpy_convert.h"
 #include "saves.h"
 #include "steam_cloud.h"
 
@@ -12,6 +13,7 @@ typedef enum {
     SYNC_TO_SWITCH,    // seul Steam a changé (ou n'existe que côté Steam)
     SYNC_TO_STEAM,     // seule la Switch a changé (ou n'existe que côté Switch)
     SYNC_CONFLICT,     // les deux ont changé, ou première synchro avec deux versions différentes
+    SYNC_SWITCH_ONLY,  // save Switch qui ne peut pas aller sur le PC (oneway = to_switch)
 } SyncStatus;
 
 // Un fichier d'une save. `rel` : chemin dans le groupe (vide pour une save d'un seul fichier).
@@ -52,13 +54,14 @@ typedef struct {
     StrId reason;                // explication du statut (texte traduit)
 } SyncItem;
 
-#define SYNC_MAX_ITEMS 16
+#define SYNC_MAX_ITEMS 40
 
 typedef struct {
     const GameProfile *profile;
     SaveEntry save;
     char switch_version[16];      // version du jeu installé sur la Switch
     char target_version[32];      // version à écrire dans une save convertie pour la Switch
+    RenpyContext renpy;           // clé de signature de la console (CONV_RENPY_SWITCH)
     StrId error;                  // STR_ERR_NONE si le plan est complet
     int nitems;
     SyncItem items[SYNC_MAX_ITEMS];
@@ -77,6 +80,9 @@ typedef enum { APPLY_TO_SWITCH, APPLY_TO_STEAM } SyncDirection;
 // 3. relecture de vérification, puis mémorisation de l'état et historique
 // Rien n'est jamais supprimé de Steam Cloud.
 bool sync_apply(SteamCM *cm, SyncPlan *plan, int index, SyncDirection dir);
+
+// La save Switch de cet élément peut-elle être envoyée sur Steam ?
+bool sync_can_upload(const SyncItem *item);
 
 // Fichier de la sauvegarde Steam qui associe chaque fichier sauvegardé à son nom cloud exact
 #define BACKUP_NAMES "names.txt"

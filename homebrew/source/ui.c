@@ -206,6 +206,7 @@ static Color status_color(SyncStatus s)
     switch (s) {
     case SYNC_EQUAL: return C_GREEN;
     case SYNC_CONFLICT: return C_ORANGE;
+    case SYNC_SWITCH_ONLY: return C_DIM;
     default: return C_BLUE;
     }
 }
@@ -217,6 +218,7 @@ static const char *status_text(SyncStatus s)
     case SYNC_TO_SWITCH: return tr(STR_STATUS_TO_SWITCH);
     case SYNC_TO_STEAM: return tr(STR_STATUS_TO_STEAM);
     case SYNC_CONFLICT: return tr(STR_STATUS_CONFLICT);
+    case SYNC_SWITCH_ONLY: return tr(STR_STATUS_SWITCH_ONLY);
     }
     return "";
 }
@@ -403,6 +405,17 @@ static void draw_login(void)
     } else {
         const char *msg = tr(STR_LOGIN_ERROR);
         gfx_text(cx - gfx_text_width(24, msg) / 2, 300, 24, C_RED, msg);
+        // Détail pour le dépannage : raison technique et heure de la console (certificats datés)
+        char detail[256], clock[48];
+        time_t now = time(NULL);
+        struct tm tm;
+        gmtime_r(&now, &tm);
+        strftime(clock, sizeof(clock), "%Y-%m-%d %H:%M UTC", &tm);
+        snprintf(detail, sizeof(detail), "%s", net_last_error());
+        if (detail[0])
+            gfx_text(cx - gfx_text_width(20, detail) / 2, 350, 20, C_SUB, detail);
+        snprintf(detail, sizeof(detail), "%s %s", tr(STR_CONSOLE_CLOCK), clock);
+        gfx_text(cx - gfx_text_width(20, detail) / 2, 384, 20, C_SUB, detail);
     }
     Hint hints[] = {{"X", tr(STR_HINT_NEW_CODE)}, {"Y", tr(STR_HINT_LANGUAGE)}, {"+", tr(STR_HINT_QUIT)}};
     draw_footer(hints, 3);
@@ -548,6 +561,9 @@ static void draw_direction(int x, int cy, SyncStatus status)
         gfx_rect(x + 12, cy - 9, 32, 5, c);
         gfx_rect(x + 12, cy + 4, 32, 5, c);
         break;
+    case SYNC_SWITCH_ONLY:
+        gfx_rect(x + 12, cy - 2, 32, 5, c);
+        break;
     }
 }
 
@@ -622,7 +638,7 @@ static void draw_game(void)
             hints[n++] = (Hint){"A", tr(STR_HINT_COPY_TO_SWITCH)};
         else if (it->status == SYNC_TO_STEAM)
             hints[n++] = (Hint){"A", tr(STR_HINT_UPLOAD_TO_STEAM)};
-        if (it->sw.exists)
+        if (it->sw.exists && sync_can_upload(it))
             hints[n++] = (Hint){"X", tr(STR_HINT_KEEP_SWITCH)};
         if (it->st.exists)
             hints[n++] = (Hint){"Y", tr(STR_HINT_KEEP_STEAM)};
@@ -1156,7 +1172,7 @@ static void handle_input(u64 down)
             s_app.dialog_dir = it->status == SYNC_TO_SWITCH ? APPLY_TO_SWITCH : APPLY_TO_STEAM;
             s_app.dialog = DLG_CONFIRM_SYNC;
         }
-        if ((down & HidNpadButton_X) && it->sw.exists) {
+        if ((down & HidNpadButton_X) && it->sw.exists && sync_can_upload(it)) {
             s_app.dialog_dir = APPLY_TO_STEAM;
             s_app.dialog = DLG_CONFIRM_SYNC;
         }

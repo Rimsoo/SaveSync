@@ -20,7 +20,8 @@ converts it on the fly.
 - **QR code sign-in** with the Steam mobile app: your password is never typed on the Switch.
 - **Two-way sync**: Steam → Switch and Switch → Steam, slot by slot.
 - **Format conversion** when needed (e.g. Hollow Knight: encrypted on PC, plain JSON on Switch;
-  Ori and the Blind Forest: object IDs renamed by the Switch port).
+  Ori and the Blind Forest: object IDs renamed by the Switch port; Ren'Py games such as Slay the
+  Princess: Switch file header and save signatures redone with the console's key).
 - **Change detection**: SaveSync remembers the state of each save at the last sync, so it knows
   which side changed. If both changed, it's a conflict and **you** choose which version to keep.
 - **Backups before every write**, on the SD card: the whole Switch save before writing to it,
@@ -45,6 +46,7 @@ Game profiles live in [`homebrew/romfs/games.ini`](homebrew/romfs/games.ini).
 | Hades II | ✅ verified | none (multi-file slots) |
 | Ori and the Blind Forest: Definitive Edition | 🟡 unverified | object IDs renamed (`converter = ori`), both directions loaded in game |
 | Hollow Knight: Silksong | 🟡 unverified | same as Hollow Knight |
+| Slay the Princess - The Pristine Cut | 🟡 unverified | Ren'Py (`converter = renpy_switch`): `persistent` both ways, save slots PC → Switch only (the PC's older Ren'Py can't load Switch saves); written to the Switch, in-game load not confirmed yet |
 | Hades | 🟡 unverified | none (multi-file slots) |
 | Absolum, Dispatch, Monument Valley 2 | 🟡 unverified | none |
 | ~60 more from the community (Celeste, Into the Breach, Cult of the Lamb, Dragon's Dogma, Tales of Vesperia, Slay the Spire, Cuphead…) | 🟡 unverified / 🟠 experimental | none, renames, or `transform` (zlib, header, padding, encryption) |

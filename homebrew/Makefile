@@ -40,7 +40,7 @@ include $(DEVKITPRO)/libnx/switch_rules
 TARGET		:=	savesync
 APP_TITLE	:=	SaveSync
 APP_AUTHOR	:=	Rimso
-APP_VERSION	:=	1.0.0
+APP_VERSION	:=	1.1.0
 BUILD		:=	build
 SOURCES		:=	source source/third_party/qrcodegen
 DATA		:=	data
@@ -62,7 +62,7 @@ CXXFLAGS	:= $(CFLAGS) -fno-rtti -fno-exceptions
 ASFLAGS	:=	-g $(ARCH)
 LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
 
-LIBS	:= -lcurl -lz -lnx -lm
+LIBS	:= -lcurl -lmbedcrypto -lz -lnx -lm
 
 #---------------------------------------------------------------------------------
 # list of directories containing libraries, this must be the top level containing

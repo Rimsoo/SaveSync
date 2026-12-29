@@ -128,6 +128,7 @@ static void load_file(const char *path)
         } else if (strcmp(key, "converter") == 0) {
             cur.converter = strcmp(value, "hollow_knight") == 0 ? CONV_HOLLOW_KNIGHT
                             : strcmp(value, "ori") == 0         ? CONV_ORI
+                            : strcmp(value, "renpy_switch") == 0 ? CONV_RENPY_SWITCH
                                                                 : CONV_NONE;
         } else if (strcmp(key, "combine") == 0) {
             cur.combine = strcmp(value, "yes") == 0;
@@ -136,6 +137,9 @@ static void load_file(const char *path)
                          : strcmp(value, "experimental") == 0 ? STATUS_EXPERIMENTAL
                                                               : STATUS_UNVERIFIED;
             cur.verified = cur.status == STATUS_VERIFIED;
+        } else if (strcmp(key, "oneway") == 0) {
+            if (cur.nmaps > 0)
+                cur.maps[cur.nmaps - 1].to_switch_only = strcmp(value, "to_switch") == 0;
         } else if (strcmp(key, "slot_offset") == 0) {
             if (cur.nmaps > 0)
                 cur.maps[cur.nmaps - 1].slot_offset = atoi(value);

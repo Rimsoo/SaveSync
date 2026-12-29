@@ -158,6 +158,25 @@ static bool read_switch_file(const char *rel_path, SyncFile *out)
     return true;
 }
 
+// Ren'Py sur Switch : clé de signature de la console, dans tokens/security_keys.txt de la save
+static void renpy_load_context(SyncPlan *plan)
+{
+    static const char suffix[] = "tokens/security_keys.txt";
+    for (int i = 0; i < s_nswitch_files; i++) {
+        size_t n = strlen(s_switch_files[i]);
+        if (n < sizeof(suffix) - 1 || strcmp(s_switch_files[i] + n - (sizeof(suffix) - 1), suffix) != 0)
+            continue;
+        SyncFile f = {0};
+        if (read_switch_file(s_switch_files[i], &f)) {
+            if (!renpy_load_keys(&plan->renpy, f.data, f.len))
+                log_printf("Ren'Py : cle de signature introuvable dans %s\n", s_switch_files[i]);
+            free(f.data);
+        }
+        return;
+    }
+    log_printf("Ren'Py : pas de %s dans la save (lancer le jeu une fois)\n", suffix);
+}
+
 // Liste récursive des fichiers de la save montée (chemins relatifs)
 static void scan_switch(const char *dir_rel)
 {
@@ -206,6 +225,15 @@ static void hk_side_info(SyncSide *side)
 // Détails de partie affichés (temps de jeu, progression), selon le jeu
 static void side_info(const GameProfile *profile, SyncSide *side)
 {
+    if (profile->converter == CONV_RENPY_SWITCH)
+        for (int i = 0; i < side->nfiles; i++) {
+            uint64_t t = renpy_switch_mtime(side->files[i].data, side->files[i].len);
+            if (t) {
+                side->files[i].mtime = t;
+                if (t > side->mtime)
+                    side->mtime = t;
+            }
+        }
     if (profile->converter == CONV_HOLLOW_KNIGHT)
         hk_side_info(side);
     else if (profile->converter == CONV_ORI && side->nfiles == 1)
@@ -225,8 +253,15 @@ static void hk_target_version(const SyncPlan *plan, char *out, size_t len)
 }
 
 // Contenu d'un fichier converti pour l'autre côté. *out alloué (à libérer).
-static bool convert_file(const SyncPlan *plan, const SyncFile *src, SyncDirection dir, uint8_t **out, size_t *len)
+static bool convert_file(const SyncPlan *plan, const SyncFile *src, const SyncFile *dst, SyncDirection dir,
+                         uint8_t **out, size_t *len)
 {
+    if (plan->profile->converter == CONV_RENPY_SWITCH) {
+        if (dir == APPLY_TO_STEAM)
+            return renpy_to_pc(src->data, src->len, out, len);
+        return renpy_to_switch(&plan->renpy, src->data, src->len, dst ? dst->data : NULL, dst ? dst->len : 0,
+                               (uint64_t)time(NULL), out, len);
+    }
     if (plan->profile->converter == CONV_HOLLOW_KNIGHT) {
         if (dir == APPLY_TO_SWITCH) {
             char *json, *converted = NULL;
@@ -304,9 +339,13 @@ static bool equivalent(const SyncPlan *plan, const SyncItem *item)
         return strcmp(item->sw.sha, item->st.sha) == 0;
     if (plan->profile->converter == CONV_TRANSFORM)
         return transform_equivalent(plan, item);
+    if (plan->profile->converter == CONV_RENPY_SWITCH)
+        return item->sw.nfiles == 1 && item->st.nfiles == 1 &&
+               renpy_same_content(item->sw.files[0].data, item->sw.files[0].len, item->st.files[0].data,
+                                  item->st.files[0].len);
     uint8_t *converted;
     size_t len;
-    if (!convert_file(plan, &item->st.files[0], APPLY_TO_SWITCH, &converted, &len))
+    if (!convert_file(plan, &item->st.files[0], &item->sw.files[0], APPLY_TO_SWITCH, &converted, &len))
         return false;
     bool same = len == item->sw.files[0].len && memcmp(converted, item->sw.files[0].data, len) == 0;
     free(converted);
@@ -315,7 +354,24 @@ static bool equivalent(const SyncPlan *plan, const SyncItem *item)
 
 // ------------------------------------------------------------------ décision
 
+static void decide_both_ways(SyncItem *item, bool same);
+
+// Saves qui ne vont que vers la Switch : une save seulement (ou plus récente) côté Switch reste où elle est
 static void decide(SyncItem *item, bool same)
+{
+    decide_both_ways(item, same);
+    if (!sync_can_upload(item) && item->status == SYNC_TO_STEAM) {
+        item->status = SYNC_SWITCH_ONLY;
+        item->reason = STR_REASON_SWITCH_ONLY;
+    }
+}
+
+bool sync_can_upload(const SyncItem *item)
+{
+    return !item->map->to_switch_only;
+}
+
+static void decide_both_ways(SyncItem *item, bool same)
 {
     bool sw = item->sw.exists, st = item->st.exists;
 
@@ -391,8 +447,11 @@ static SyncItem *item_for(SyncPlan *plan, const ProfileMap *map, const PatternMa
             item->numbered = true;
             break;
         }
-    if (!item->numbered)
-        fsutil_copy_str(item->label, sizeof(item->label), m->ncaps ? m->caps[0] : map->sw);
+    if (!item->numbered) {
+        // Sans joker : le nom du fichier, pas tout son chemin dans la save
+        const char *slash = strrchr(map->sw, '/');
+        fsutil_copy_str(item->label, sizeof(item->label), m->ncaps ? m->caps[0] : slash ? slash + 1 : map->sw);
+    }
     return item;
 }
 
@@ -436,6 +495,8 @@ bool sync_build_plan(SteamCM *cm, const GameProfile *profile, const SaveEntry *s
     }
     s_nswitch_files = 0;
     scan_switch("");
+    if (profile->converter == CONV_RENPY_SWITCH)
+        renpy_load_context(plan);
 
     bool ok = true;
     PatternMatch m;
@@ -589,12 +650,18 @@ void sync_backup_dir(const GameProfile *profile, char *out, size_t len)
 }
 
 // Fichiers convertis à écrire de l'autre côté (même `rel` que la source)
-static bool convert_side(const SyncPlan *plan, const SyncSide *src, SyncDirection dir, SyncSide *out)
+// `dst` : le côté remplacé (certains formats reprennent des informations du fichier remplacé)
+static bool convert_side(const SyncPlan *plan, const SyncSide *src, const SyncSide *dst, SyncDirection dir,
+                         SyncSide *out)
 {
     memset(out, 0, sizeof(*out));
     for (int i = 0; i < src->nfiles; i++) {
+        const SyncFile *old = NULL;
+        for (int j = 0; j < dst->nfiles && !old; j++)
+            if (same_file(&src->files[i], &dst->files[j]))
+                old = &dst->files[j];
         SyncFile *f = add_file(out, src->files[i].map, src->files[i].rel);
-        if (!f || !convert_file(plan, &src->files[i], dir, &f->data, &f->len)) {
+        if (!f || !convert_file(plan, &src->files[i], old, dir, &f->data, &f->len)) {
             if (f)
                 out->nfiles--;
             free_side(out);
@@ -773,13 +840,22 @@ bool sync_apply(SteamCM *cm, SyncPlan *plan, int index, SyncDirection dir)
 {
     SyncItem *item = &plan->items[index];
     const SyncSide *src = dir == APPLY_TO_SWITCH ? &item->st : &item->sw;
+    const SyncSide *dst = dir == APPLY_TO_SWITCH ? &item->sw : &item->st;
     if (!src->exists) {
         log_printf("Rien a copier : la save source n'existe pas.\n");
         return false;
     }
+    if (dir == APPLY_TO_STEAM && !sync_can_upload(item)) {
+        log_printf("Cette save ne peut pas aller sur le PC (oneway = to_switch).\n");
+        return false;
+    }
+    if (plan->profile->converter == CONV_RENPY_SWITCH && dir == APPLY_TO_SWITCH && !plan->renpy.has_key) {
+        log_printf("Ren'Py : pas de cle de signature, lancer le jeu une fois sur la Switch.\n");
+        return false;
+    }
 
     SyncSide data;
-    if (!convert_side(plan, src, dir, &data)) {
+    if (!convert_side(plan, src, dst, dir, &data)) {
         log_printf("Conversion impossible : rien n'est ecrit.\n");
         return false;
     }

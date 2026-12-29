@@ -17,6 +17,10 @@ void net_exit(void);
 // fait échouer toutes les connexions HTTPS, les certificats semblant expirés.
 bool net_clock_ok(int *year);
 
+// Raison du dernier échec de requête (erreur curl ou code HTTP), vide si aucun
+const char *net_last_error(void);
+void net_set_error(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
 // POST application/x-www-form-urlencoded. `form` doit déjà être encodé (voir net_escape).
 bool net_post_form(const char *url, const char *form, NetResponse *out);
 bool net_get(const char *url, NetResponse *out);

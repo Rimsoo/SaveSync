@@ -1,3 +1,4 @@
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -15,6 +16,21 @@ bool net_init(void)
 {
     // Les sockets sont initialisés par log_init() (nécessaires aussi pour nxlink)
     return curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
+}
+
+static char s_last_error[160];
+
+const char *net_last_error(void)
+{
+    return s_last_error;
+}
+
+void net_set_error(const char *fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(s_last_error, sizeof(s_last_error), fmt, args);
+    va_end(args);
 }
 
 bool net_clock_ok(int *year)
@@ -88,10 +104,13 @@ static bool request(const char *method, const char *url, const void *body, size_
     curl_easy_setopt(curl, CURLOPT_HEADERDATA, out);
 
     CURLcode rc = curl_easy_perform(curl);
-    if (rc == CURLE_OK)
+    if (rc == CURLE_OK) {
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &out->status);
-    else
+        s_last_error[0] = '\0';
+    } else {
         log_printf("curl : %s\n", curl_easy_strerror(rc));
+        net_set_error("curl %d: %s", (int)rc, curl_easy_strerror(rc));
+    }
     curl_easy_cleanup(curl);
     curl_slist_free_all(list);
 

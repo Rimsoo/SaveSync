@@ -12,6 +12,7 @@ typedef enum {
     CONV_HOLLOW_KNIGHT,   // PC chiffré <-> Switch JSON en clair
     CONV_ORI,             // Ori DE : GUID d'objets renommés, fichier Switch de taille fixe
     CONV_TRANSFORM,       // étapes simples fichier par fichier (transform = ..., voir transform.h)
+    CONV_RENPY_SWITCH,    // Ren'Py porté sur Switch : en-tête de fichier + signatures (renpy_convert.h)
 } Converter;
 
 typedef enum {
@@ -28,6 +29,7 @@ typedef struct {
     char sw[PROFILE_PATH_LEN];
     bool group;           // motifs terminés par "**" : un dossier entier = une save
     int slot_offset;      // ajouté au numéro capturé par '#' pour l'affichage
+    bool to_switch_only;  // oneway = to_switch : la save Switch ne peut pas aller sur le PC
 } ProfileMap;
 
 #define PROFILE_MAX_MAPS 6
