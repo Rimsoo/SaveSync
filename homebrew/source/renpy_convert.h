@@ -15,7 +15,9 @@
 //   demande confirmation avant de charger une save.
 //
 // Vers la Switch : en-tête ajouté + signature refaite avec la clé de la console.
-// Vers le PC : en-tête retiré (le PC ignore la signature).
+// Vers le PC : en-tête retiré (le PC ignore la signature) ; pour une save, le pickle du log est
+// réécrit pour Ren'Py 8.0 (classes déplacées depuis, Signature vide -> ParameterInfo) et l'entrée
+// "signatures" retirée. Une save d'origine PC retrouve ainsi exactement son fichier PC.
 
 #define RENPY_HEADER_LEN 56
 
@@ -38,7 +40,8 @@ bool renpy_is_switch(const uint8_t *data, size_t len);
 bool renpy_to_switch(const RenpyContext *ctx, const uint8_t *pc, size_t len, const uint8_t *existing,
                      size_t existing_len, uint64_t now, uint8_t **out, size_t *out_len);
 
-// Switch -> PC. *out alloué (à libérer).
+// Switch -> PC. false si la save contient un objet non convertible (rien ne doit être envoyé).
+// *out alloué (à libérer).
 bool renpy_to_pc(const uint8_t *sw, size_t len, uint8_t **out, size_t *out_len);
 
 // Même contenu de jeu (signatures et en-tête mis à part) ?

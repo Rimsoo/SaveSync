@@ -46,7 +46,7 @@ Game profiles live in [`homebrew/romfs/games.ini`](homebrew/romfs/games.ini).
 | Hades II | ✅ verified | none (multi-file slots) |
 | Ori and the Blind Forest: Definitive Edition | 🟡 unverified | object IDs renamed (`converter = ori`), both directions loaded in game |
 | Hollow Knight: Silksong | 🟡 unverified | same as Hollow Knight |
-| Slay the Princess - The Pristine Cut | 🟡 unverified | Ren'Py (`converter = renpy_switch`): `persistent` both ways, save slots PC → Switch only (the PC's older Ren'Py can't load Switch saves); written to the Switch, in-game load not confirmed yet |
+| Slay the Princess - The Pristine Cut | 🟡 unverified | Ren'Py (`converter = renpy_switch`): Switch header and signatures; Switch saves rewritten for the PC's older Ren'Py (tested by loading them in the PC game) |
 | Hades | 🟡 unverified | none (multi-file slots) |
 | Absolum, Dispatch, Monument Valley 2 | 🟡 unverified | none |
 | ~60 more from the community (Celeste, Into the Breach, Cult of the Lamb, Dragon's Dogma, Tales of Vesperia, Slay the Spire, Cuphead…) | 🟡 unverified / 🟠 experimental | none, renames, or `transform` (zlib, header, padding, encryption) |

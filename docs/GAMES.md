@@ -95,7 +95,7 @@ on one side only.
 | Mutant Year Zero: Road to Eden | `0100E6B00DEA4000` | 760060 | 🟠 experimental | Reported as a plain copy; Switch names assumed identical to PC |
 | Little Nightmares Complete Edition | `01002FC00412C000` | 424840 | 🟠 experimental | Reported as a plain copy; Switch names assumed identical to PC |
 | Little Nightmares II | `010097100EDD6000` | 860510 | 🟠 experimental | Reported as a plain copy; Switch names assumed identical to PC |
-| Slay the Princess - The Pristine Cut | `010080501E80C000` | 1989270 | 🟡 unverified | `converter = renpy_switch`. Ren'Py 8.0.3 on PC, 8.3.6 on Switch. Switch files: 56-byte header + the usual Ren'Py file, signed with the console's key (ECDSA, tokens/security_keys.txt). `persistent` both ways; save slots PC → Switch only (`oneway = to_switch`), PC Ren'Py can't load 8.3.6 saves. Launch the game once on Switch before syncing. |
+| Slay the Princess - The Pristine Cut | `010080501E80C000` | 1989270 | 🟡 unverified | `converter = renpy_switch`. Ren'Py 8.0.3 on PC, 8.3.6 on Switch. Switch files: 56-byte header + the usual Ren'Py file, signed with the console's key (ECDSA, tokens/security_keys.txt). To PC, the pickled log is rewritten for Ren'Py 8.0 (moved classes, empty `Signature` → `ParameterInfo`); converted Switch saves load in the PC game. Launch the game once on Switch before syncing. |
 
 ### `transform`
 

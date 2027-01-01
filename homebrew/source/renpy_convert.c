@@ -284,8 +284,17 @@ static bool read_entry(const uint8_t *d, const ZipEntry *e, uint8_t **out, size_
     return true;
 }
 
-// Zip identique, sans entrée "signatures", puis avec `sig` (NULL : sans) en entrée non compressée
-static bool rebuild_zip(const uint8_t *d, size_t len, const char *sig, uint8_t **out, size_t *out_len)
+// Nouveau contenu (déjà compressé en deflate brut) d'une entrée du zip
+typedef struct {
+    const char *name;
+    const uint8_t *data;
+    uint32_t csize, usize, crc;
+} ZipReplace;
+
+// Zip identique, sans entrée "signatures", puis avec `sig` (NULL : sans) en entrée non compressée.
+// `rep` (NULL : aucune) remplace le contenu d'une entrée.
+static bool rebuild_zip(const uint8_t *d, size_t len, const char *sig, const ZipReplace *rep, uint8_t **out,
+                        size_t *out_len)
 {
     ZipEntry e[ZIP_MAX_ENTRIES];
     uint32_t cd_start;
@@ -294,7 +303,7 @@ static bool rebuild_zip(const uint8_t *d, size_t len, const char *sig, uint8_t *
         return false;
 
     size_t sig_len = sig ? strlen(sig) : 0, name_len = strlen(SIGNATURES_ENTRY);
-    size_t cap = len + 2 * (46 + name_len) + sig_len + 64;
+    size_t cap = len + 2 * (46 + name_len) + sig_len + 64 + (rep ? rep->csize : 0);
     uint8_t *o = malloc(cap);
     if (!o)
         return false;
@@ -304,6 +313,22 @@ static bool rebuild_zip(const uint8_t *d, size_t len, const char *sig, uint8_t *
         if (entry_is(&e[i], SIGNATURES_ENTRY))
             continue;
         offsets[i] = n;
+        if (rep && entry_is(&e[i], rep->name)) {
+            // En-tête local refait : pas de descripteur de données ni de champ extra
+            uint8_t *h = o + n;
+            memcpy(h, d + e[i].local, 30);
+            wr16(h + 6, rd16(h + 6) & ~0x0008);
+            wr16(h + 8, 8);
+            wr32(h + 14, rep->crc);
+            wr32(h + 18, rep->csize);
+            wr32(h + 22, rep->usize);
+            wr16(h + 26, e[i].name_len);
+            wr16(h + 28, 0);
+            memcpy(h + 30, e[i].name, e[i].name_len);
+            memcpy(h + 30 + e[i].name_len, rep->data, rep->csize);
+            n += 30 + e[i].name_len + rep->csize;
+            continue;
+        }
         memcpy(o + n, d + e[i].local, e[i].span);
         n += e[i].span;
     }
@@ -332,6 +357,13 @@ static bool rebuild_zip(const uint8_t *d, size_t len, const char *sig, uint8_t *
             continue;
         memcpy(o + n, e[i].cd, e[i].cd_len);
         wr32(o + n + 42, offsets[i]);
+        if (rep && entry_is(&e[i], rep->name)) {
+            wr16(o + n + 8, rd16(o + n + 8) & ~0x0008);
+            wr16(o + n + 10, 8);
+            wr32(o + n + 16, rep->crc);
+            wr32(o + n + 20, rep->csize);
+            wr32(o + n + 24, rep->usize);
+        }
         n += e[i].cd_len;
         entries++;
     }
@@ -418,7 +450,7 @@ bool renpy_to_switch(const RenpyContext *ctx, const uint8_t *pc, size_t len, con
 
     if (is_zip(pc, len)) {
         if (!zip_log(pc, len, &plain, &plain_len) || !(sig = sign_line(ctx, plain, plain_len)) ||
-            !rebuild_zip(pc, len, sig, &body, &body_len))
+            !rebuild_zip(pc, len, sig, NULL, &body, &body_len))
             goto done;
     } else if (is_zlib(pc, len)) {
         size_t stream_len;
@@ -451,20 +483,233 @@ done:
     return ok;
 }
 
+// ------------------------------------------------------------------ Ren'Py 8.3 -> 8.0 (pickle du log)
+
+// Taille d'une instruction pickle (protocoles 0 à 4). 0 : inconnue ou tronquée.
+static size_t pickle_op_len(const uint8_t *p, size_t left)
+{
+    if (!left)
+        return 0;
+    size_t n = 0;
+    switch (p[0]) {
+    // sans argument
+    case 'N': case ')': case ']': case '}': case '(': case 'e': case 'a': case 'u': case 's': case 't':
+    case '0': case '1': case '2': case 'b': case 'R': case '.': case 'o': case 'l': case 'd': case 'Q':
+    case 0x81: case 0x85: case 0x86: case 0x87: case 0x88: case 0x89: case 0x8f: case 0x90: case 0x91:
+    case 0x92: case 0x93: case 0x94:
+        return 1;
+    // argument de taille fixe
+    case 0x80: case 'K': case 'q': case 'h': case 0x82: return left >= 2 ? 2 : 0;
+    case 'M': case 0x83: return left >= 3 ? 3 : 0;
+    case 'J': case 'r': case 'j': case 0x84: return left >= 5 ? 5 : 0;
+    case 'G': case 0x95: return left >= 9 ? 9 : 0;
+    // longueur puis données
+    case 'U': case 'C': case 0x8c: case 0x8a:
+        if (left < 2) return 0;
+        n = 2 + p[1];
+        return n <= left ? n : 0;
+    case 'T': case 'X': case 'B': case 0x8b:
+        if (left < 5) return 0;
+        n = 5 + (size_t)rd32(p + 1);
+        return n <= left ? n : 0;
+    case 0x8d: case 0x8e:
+        if (left < 9) return 0;
+        n = 9 + (size_t)rd64(p + 1);
+        return n <= left ? n : 0;
+    // texte terminé par une fin de ligne (deux lignes pour GLOBAL et INST)
+    case 'I': case 'L': case 'F': case 'S': case 'V': case 'P': case 'p': case 'g': case 'c': case 'i': {
+        int lines = (p[0] == 'c' || p[0] == 'i') ? 2 : 1;
+        for (n = 1; n < left && lines; n++)
+            if (p[n] == '\n')
+                lines--;
+        return lines ? 0 : n;
+    }
+    }
+    return 0;
+}
+
+typedef struct {
+    const char *from, *to;
+} Rename;
+
+// Classes déplacées entre Ren'Py 8.0 (PC) et 8.3 (Switch), sous la forme "module\nnom\n"
+static const Rename RENAMES[] = {
+    {"renpy.display.scenelists\nSceneLists\n", "renpy.display.core\nSceneLists\n"},
+    {"renpy.display.scenelists\nSceneListEntry\n", "renpy.display.core\nSceneListEntry\n"},
+    {"renpy.display.displayable\nDisplayableArguments\n", "renpy.display.core\nDisplayableArguments\n"},
+};
+static const char SIGNATURE[] = "renpy.parameter\nSignature\n";
+static const char PARAMINFO[] = "renpy.ast\nParameterInfo\n";
+
+typedef struct {
+    uint8_t *d;
+    size_t n, cap;
+} Buf;
+
+static bool put(Buf *b, const void *data, size_t len)
+{
+    if (b->n + len > b->cap) {
+        size_t cap = (b->n + len) * 2;
+        uint8_t *grown = realloc(b->d, cap);
+        if (!grown)
+            return false;
+        b->d = grown;
+        b->cap = cap;
+    }
+    memcpy(b->d + b->n, data, len);
+    b->n += len;
+    return true;
+}
+
+static bool put_str(Buf *b, const char *s)  // BINUNICODE
+{
+    uint8_t h[5] = {'X'};
+    wr32(h + 1, strlen(s));
+    return put(b, h, 5) && put(b, s, strlen(s));
+}
+
+// Un ParameterInfo vide d'un Ren'Py 8.0 a aussi ces attributs : état "dict" ajouté à l'objet
+static bool put_paraminfo_state(Buf *b)
+{
+    return put(b, "}(", 2) && put_str(b, "positional") && put(b, "]", 1) && put_str(b, "extrapos") &&
+           put(b, "N", 1) && put_str(b, "extrakw") && put(b, "N", 1) && put(b, "u", 1);
+}
+
+// Réécrit le pickle du log d'une save Ren'Py 8.3 pour Ren'Py 8.0. false si un objet n'est pas
+// convertible (paramètres non vides, instruction inconnue) : mieux vaut ne rien envoyer.
+static bool downgrade_log(const uint8_t *d, size_t len, uint8_t **out, size_t *out_len)
+{
+    if (len < 2 || d[0] != 0x80 || d[1] != 2)
+        return false;
+    Buf b = {0};
+    size_t pos = 0;
+    uint8_t recent[6] = {0};  // dernières instructions, pour reconnaître la création d'une Signature
+    bool pending_sig = false;
+    bool ok = true;
+    while (ok && pos < len) {
+        size_t n = pickle_op_len(d + pos, len - pos);
+        if (!n) {
+            ok = false;
+            break;
+        }
+        uint8_t op = d[pos];
+        if (op == 'c') {
+            const char *body = (const char *)d + pos + 1;
+            size_t body_len = n - 1;
+            const char *to = NULL;
+            if (body_len == strlen(SIGNATURE) && memcmp(body, SIGNATURE, body_len) == 0) {
+                to = PARAMINFO;
+                pending_sig = true;
+            } else if (body_len > 16 && memcmp(body, "renpy.parameter\n", 16) == 0) {
+                ok = false;  // Parameter : signature non vide, pas d'équivalent simple
+                break;
+            }
+            for (size_t k = 0; !to && k < sizeof(RENAMES) / sizeof(RENAMES[0]); k++)
+                if (body_len == strlen(RENAMES[k].from) && memcmp(body, RENAMES[k].from, body_len) == 0)
+                    to = RENAMES[k].to;
+            ok = to ? put(&b, "c", 1) && put(&b, to, strlen(to)) : put(&b, d + pos, n);
+        } else if (op == 'N' && pending_sig) {
+            // Attendu : GLOBAL, PUT, EMPTY_TUPLE, NEWOBJ, PUT, puis l'état dict (None)
+            // recent[0] = instruction précédente, recent[4] = celle d'il y a cinq instructions
+            bool is_put1 = recent[3] == 'q' || recent[3] == 'r' || recent[3] == 0x94;
+            bool is_put2 = recent[0] == 'q' || recent[0] == 'r' || recent[0] == 0x94;
+            if (recent[4] == 'c' && is_put1 && recent[2] == ')' && recent[1] == 0x81 && is_put2)
+                ok = put_paraminfo_state(&b);
+            else
+                ok = false;
+            pending_sig = false;
+        } else {
+            ok = put(&b, d + pos, n);
+        }
+        memmove(recent + 1, recent, sizeof(recent) - 1);
+        recent[0] = op;
+        pos += n;
+        if (op == '.')
+            break;
+    }
+    if (!ok || pending_sig || pos != len) {
+        free(b.d);
+        return false;
+    }
+    *out = b.d;
+    *out_len = b.n;
+    return true;
+}
+
+static bool deflate_raw(const uint8_t *in, size_t len, uint8_t **out, size_t *out_len)
+{
+    z_stream zs = {0};
+    if (deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) != Z_OK)
+        return false;
+    size_t cap = deflateBound(&zs, len);
+    *out = malloc(cap);
+    bool ok = false;
+    if (*out) {
+        zs.next_in = (Bytef *)in;
+        zs.avail_in = len;
+        zs.next_out = *out;
+        zs.avail_out = cap;
+        ok = deflate(&zs, Z_FINISH) == Z_STREAM_END;
+        *out_len = zs.total_out;
+    }
+    deflateEnd(&zs);
+    if (!ok) {
+        free(*out);
+        *out = NULL;
+    }
+    return ok;
+}
+
 bool renpy_to_pc(const uint8_t *sw, size_t len, uint8_t **out, size_t *out_len)
 {
     if (!renpy_is_switch(sw, len))
         return false;
-    *out_len = len - RENPY_HEADER_LEN;
-    *out = malloc(*out_len ? *out_len : 1);
-    if (!*out)
-        return false;
-    memcpy(*out, sw + RENPY_HEADER_LEN, *out_len);
-    return true;
+    const uint8_t *body = sw + RENPY_HEADER_LEN;
+    size_t body_len = len - RENPY_HEADER_LEN;
+
+    if (!is_zip(body, body_len)) {  // persistent : le PC ignore la signature qui suit le flux zlib
+        *out_len = body_len;
+        *out = malloc(body_len ? body_len : 1);
+        if (!*out)
+            return false;
+        memcpy(*out, body, body_len);
+        return true;
+    }
+
+    // Save : log réécrit pour Ren'Py 8.0, entrée "signatures" retirée
+    uint8_t *log = NULL, *pc_log = NULL, *packed = NULL;
+    size_t log_len, pc_log_len, packed_len;
+    bool ok = zip_log(body, body_len, &log, &log_len) && downgrade_log(log, log_len, &pc_log, &pc_log_len) &&
+              deflate_raw(pc_log, pc_log_len, &packed, &packed_len);
+    if (ok) {
+        ZipReplace rep = {"log", packed, packed_len, pc_log_len, crc32(0, pc_log, pc_log_len)};
+        ok = rebuild_zip(body, body_len, NULL, &rep, out, out_len);
+    }
+    free(log);
+    free(pc_log);
+    free(packed);
+    return ok;
 }
 
 // Zip : mêmes entrées (nom, CRC, taille) hors "signatures". Persistent : même pickle.
+static bool same_content_raw(const uint8_t *sw, size_t sw_len, const uint8_t *pc, size_t pc_len);
+
+// Une save Switch (Ren'Py 8.3) est comparée à sa version convertie pour le PC
 bool renpy_same_content(const uint8_t *sw, size_t sw_len, const uint8_t *pc, size_t pc_len)
+{
+    uint8_t *conv;
+    size_t conv_len;
+    if (renpy_is_switch(sw, sw_len) && is_zip(sw + RENPY_HEADER_LEN, sw_len - RENPY_HEADER_LEN) &&
+        renpy_to_pc(sw, sw_len, &conv, &conv_len)) {
+        bool same = same_content_raw(conv, conv_len, pc, pc_len);
+        free(conv);
+        if (same)
+            return true;
+    }
+    return same_content_raw(sw, sw_len, pc, pc_len);
+}
+
+static bool same_content_raw(const uint8_t *sw, size_t sw_len, const uint8_t *pc, size_t pc_len)
 {
     if (renpy_is_switch(sw, sw_len)) {
         sw += RENPY_HEADER_LEN;
